@@ -1,0 +1,12 @@
+---
+title: "SampleAccuracyGroupComparison"
+author: "Reg Armstrong"
+date: "2025-08-11"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+This is my first try at using git and github on R Studio. Lets hopw this works!

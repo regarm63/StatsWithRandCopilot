@@ -1,12 +1,204 @@
 ---
-title: "SampleAccuracyGroupComparison"
+title: "Sample Accuracy & Group Comparison"
 author: "Reg Armstrong"
 date: "2025-08-11"
-output: html_document
+output:
+  pdf_document: default
+  html_document: default
 ---
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
 ```
 
-This is my first try at using git and github on R Studio. Lets hopw this works!
+```{r}
+options(repos = c(CRAN = "https://cloud.r-project.org"))
+```
+
+This is a two part project:\
+
+### Part 1: Estimating Population Parameters
+- Use a sample (e.g. from mtcars, or simulate one).
+- Estimate the population mean and standard deviation.
+- Calculate and visualize __confidence intervals__.
+- Compare sample mean to known population mean (if available).
+\
+
+### Part 2: Hypothesis Testing Between Groups\
+- Compare two groups (e.g. automatic vs. manual transmission).
+- Perform a __t-test__ to assess difference in means.
+- Visualize the distribution and highlight the test results.
+- Optionally, simulate multiple samples to see how results vary.
+
+### Tools I'll use in R
+- dplry and ggplot2 data wrangling and visualization
+- t.test() for hypothesis testing
+- mean(), sd(), and confidence interval formulas for estimation
+- possibly boot, or infer packages for sampling and simulation
+\
+\
+Below is a detailed, step-by-step guide to building your R project. We’ll start with sampling and estimation, move into group comparison via confidence intervals and hypothesis tests, and finish with a simulation that illustrates how results vary across repeated samples.
+
+## 1. Setup and Data Exploration\
+
+Before diving in, install and load the necessary packages. "dplyr", "ggplot2", "infer" (have "ggplot2" installed)
+CTRL + ALT + I
+```{r}
+install.packages(c("dplyr", "infer"))
+
+library(dplyr)
+library(ggplot2)
+library(infer)
+```
+
+Load the mtcars dataset, examine its structure, and decide which variables I'll treat as the "population".\
+```{r}
+data(mtcars)
+str(mtcars)
+summary(mtcars$mpg)
+```
+- I'll treat the full mpg values (n = 32) as the population for this  demonstration.
+- Later, I'll draw smaller samples from this "population" to see how they estimate the true mean.
+
+## 2. Single Sample: Estimating the Population Mean
+### 2.1 Draw a sample size (e.g. 10) and take a random sample of rows
+```{r}
+set.seed(123) # Using seed(123) ensures that the same sample is used each time the code is run so as to have a consitant value
+sample_size <- 10
+sample_df <- mtcars %>% sample_n(sample_size)
+```
+
+### 2.2 Compute Sample Statistics
+Calculate the sample mean. standard deviation, and a 95% confidence interval (CI)
+```{r}
+xbar <- mean(sample_df$mpg)
+s  <- sd(sample_df$mpg)
+n  <- nrow(sample_df)
+se <- s / sqrt(n)
+
+ci_lower <- xbar - qt(0.975, df = n - 1) * se
+ci_upper <- xbar + qt(0.975, df = n - 1) * se
+
+list(
+  sample_mean      = xbar,
+  sample_sd        = s,
+  sample_size      = n,
+  se               = se,
+  ci_95_lower      = ci_lower,
+  ci_95_upper      = ci_upper,
+  population_mean  = mean(mtcars$mpg)
+)
+```
+- Sample mean ($\bar{x}$) estimates the true mean
+- 95% CI gives a range that would contain the true mean in 95% of samples
+
+### 2.3 Plot the sample mean and its CI against the population mean:
+```{r}
+ci_df <- tibble(
+  group = "Sample",
+  estimate = xbar,
+  lower = ci_lower,
+  upper = ci_upper
+)
+ggplot(ci_df, aes(x = group, y = estimate)) +
+  geom_point(size = 3) +
+  geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.2) +
+  geom_hline(yintercept = mean(mtcars$mpg), color = "blue", linetype = "dashed") +
+  labs(y = "MPG", title = "Sample Mean and 95% CI vs Population Mean")
+```
+
+## 3. Group Comparison: Automatic vs Manual
+
+### 3.1 Prepare the data
+- convert <span style="border:1px solid #4682b4; background-color:#f0f8ff; padding:2px 4px; border-radius:3px;">am</span> (transmission) to a factor with labels
+```{r}
+mtcars <- mtcars %>%
+  mutate(am = factor(am, labels = c("Automatic", "Manual")))
+```
+
+### 3.2 Calculate Group Estimates and CI
+- use infer to get difference in means
+
+```{r}
+# Step 1: Generate bootstrapped samples
+boot_dist <- mtcars %>%
+  specify(mpg ~ am) %>%
+  generate(reps = 1000, type = "bootstrap") %>%
+  calculate(stat = "diff in means", order = c("Manual", "Automatic"))
+
+# Step 2: Calculate the observed statistic
+obs_stat <- mtcars %>%
+  specify(mpg ~ am) %>%
+  calculate(stat = "diff in means", order = c("Manual", "Automatic"))
+
+# Step 3: Get confidence interval using SE method
+diff_ci <- boot_dist %>%
+  get_confidence_interval(type = "se", level = 0.95, point_estimate = obs_stat$stat)
+
+diff_ci
+
+```
+- The __difference in mean__ tells how many MPG Manual cars gain over Automatic.
+- The CI shows uncertainty around that difference.
+
+### Traditional t-Test
+```{r}
+tres <- t.test(mpg ~ am, data = mtcars)
+tres
+```
+- p-value: probability of observing such difference under the null (no difference).
+- __CI__: should match your infer results.
+
+## 4. Simulatation: Seeing Sample Variability
+Simulation illuminates how sample estimates bounce around the true value when you repeat sampling.
+
+### 4.1 Simulate Sample Means
+We'll draw 1,000 samples of size 10 and record each sample mean.
+```{r}
+set.seed(456)
+n_sim <- 1000
+n_sample <- 10
+
+sim_means <- replicate(n_sim, {
+  mtcars %>%
+    sample_n(n_sample) %>%
+    pull(mpg) %>%
+    mean()
+})
+
+sim_df <- tibble(sample_mean = sim_means)
+
+sim_df
+```
+### 4.2 Visualize the Sampling Distribution
+```{r}
+ggplot(sim_df, aes(x = sample_mean)) +
+  geom_histogram(binwidth = 1, fill = "steelblue", color = "white") +
+  geom_vline(xintercept = mean(mtcars$mpg), color = "red", linetype = "dashed") +
+  labs(
+    x = "Sample Mean (MPG)",
+    title = "Sampling Distribution of the Mean (n=10, 1000 sims)"
+  )
+```
+
+- The __histogram__ shows how sample means vary around the true mean.
+- Red dashed line marks the true population mean.
+
+### 4.3 Emprical Coverage of 95% CIs
+For each simulated sample sample, compute a 95% CI and check if it contains the true mean.
+```{r}
+ci_result <- replicate(n_sim, {
+  samp <- mtcars %>% sample_n(n_sample) %>% pull(mpg)
+  xbar <- mean(samp)
+  s <- sd(samp)
+  se <- s / sqrt(n_sample)
+  ci <- c(
+    xbar - qt(0.975, df = n_sample - 1) * se,
+    xbar + qt(0.975, df = n_sample - 1) * se
+  )
+  between(mean(mtcars$mpg), ci[1], ci[2])
+})
+
+mean(ci_result)
+```
+The result should be close to __0.95__, demonstrating that about 95% ov CIs capture the true mean.
